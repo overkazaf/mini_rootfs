@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini_rootfs — Pure-C ELF64 Dynamic Linker &amp; Container-Free Minimal Rootfs</title>
+<meta name="description" content="Container-free minimal Linux/Android rootfs builder and from-scratch pure-C Bionic-style ELF64 dynamic linker for embedded firmware emulation and native .so sandboxing.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg: #090d16;
+  --bg-elevated: #0f1624;
+  --bg-card: #131c2e;
+  --bg-code: #0b101b;
+  --border: #1f2b42;
+  --border-bright: #2e4063;
+  --text: #e6edf7;
+  --text-sec: #9fb0ca;
+  --text-dim: #667896;
+  --cyan: #38bdf8;
+  --cyan-bg: rgba(56, 189, 248, 0.11);
+  --green: #34d399;
+  --green-bg: rgba(52, 211, 153, 0.12);
+  --amber: #fbbf24;
+  --amber-bg: rgba(251, 191, 36, 0.12);
+  --purple: #a78bfa;
+  --purple-bg: rgba(167, 139, 250, 0.12);
+  --red: #f87171;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  background: radial-gradient(circle at 50% -10%, rgba(56, 189, 248, 0.11), transparent 48%), var(--bg);
+  color: var(--text);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--cyan); text-decoration: none; transition: color 0.15s; }
+a:hover { color: #7dd3fc; text-decoration: underline; }
+
+[data-lang="en"] .zh { display: none !important; }
+[data-lang="zh"] .en { display: none !important; }
+
+/* Sticky Top Navigation */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  backdrop-filter: blur(12px);
+  background: rgba(9, 13, 22, 0.86);
+  border-bottom: 1px solid var(--border);
+}
+.topbar-inner {
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 10px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--text);
+}
+.brand-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 10px var(--cyan);
+}
+.eco-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-family: 'JetBrains Mono', monospace;
+}
+.eco-pill {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--text-sec);
+  background: var(--bg-elevated);
+}
+.eco-pill.current {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: var(--cyan-bg);
+}
+.eco-pill:hover { text-decoration: none; border-color: var(--cyan); color: var(--text); }
+.nav-actions { display: flex; align-items: center; gap: 10px; }
+.gh-btn {
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-bright);
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+.gh-btn:hover { text-decoration: none; border-color: var(--cyan); }
+.lang-switch {
+  display: inline-flex;
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 2px;
+}
+.lang-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-sec);
+  padding: 4px 12px;
+  border-radius: 16px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.lang-btn.active {
+  background: var(--cyan);
+  color: #06101d;
+}
+
+/* Main Container */
+.container {
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 0 24px 88px;
+}
+
+/* Hero */
+.hero {
+  padding: 64px 0 44px;
+  border-bottom: 1px solid var(--border);
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  color: var(--cyan);
+  background: var(--cyan-bg);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  margin-bottom: 18px;
+}
+.hero h1 {
+  font-size: clamp(2.1rem, 4vw, 3rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  margin-bottom: 14px;
+}
+.hero h1 span.hl {
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.hero-sub {
+  font-size: 1.06rem;
+  color: var(--text-sec);
+  max-width: 820px;
+  margin-bottom: 28px;
+}
+.hero-cta {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 34px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  border: 1px solid var(--border-bright);
+  background: var(--bg-card);
+  color: var(--text);
+}
+.btn:hover { text-decoration: none; border-color: var(--cyan); }
+.btn-primary {
+  background: var(--cyan);
+  border-color: var(--cyan);
+  color: #06101d;
+}
+.btn-primary:hover { background: #7dd3fc; color: #06101d; }
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+}
+.stat-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+.stat-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--cyan);
+}
+.stat-lbl {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-top: 3px;
+}
+
+/* Sections */
+section {
+  padding: 48px 0 16px;
+}
+.sec-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  color: var(--green);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 6px;
+}
+h2 {
+  font-size: 1.55rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-bottom: 14px;
+}
+h3 {
+  font-size: 1.08rem;
+  font-weight: 600;
+  margin: 24px 0 10px;
+  color: var(--text);
+}
+p {
+  color: var(--text-sec);
+  font-size: 0.94rem;
+  margin-bottom: 14px;
+}
+
+/* Feature Grid */
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px;
+}
+.card-badge {
+  display: inline-block;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 4px;
+  margin-bottom: 10px;
+}
+.b-cyan { background: var(--cyan-bg); color: var(--cyan); }
+.b-green { background: var(--green-bg); color: var(--green); }
+.b-amber { background: var(--amber-bg); color: var(--amber); }
+.b-purple { background: var(--purple-bg); color: var(--purple); }
+.card h3 { margin: 0 0 8px; font-size: 1.02rem; }
+.card p { margin: 0; font-size: 0.88rem; }
+
+/* Diagram Box */
+.diagram-box {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 22px;
+  margin: 18px 0;
+  overflow-x: auto;
+}
+.diagram-box svg {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Code & Copy */
+code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.84em;
+  background: rgba(56, 189, 248, 0.1);
+  color: #bae6fd;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.code-block {
+  position: relative;
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin: 14px 0 20px;
+  overflow: hidden;
+}
+.code-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 14px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.76rem;
+  color: var(--text-dim);
+}
+.copy-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--border-bright);
+  color: var(--text-sec);
+  border-radius: 5px;
+  padding: 3px 10px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.copy-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+.code-block pre {
+  padding: 16px;
+  overflow-x: auto;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.82rem;
+  line-height: 1.58;
+  color: #dbeafe;
+}
+.code-block pre code {
+  background: none;
+  padding: 0;
+  color: inherit;
+}
+.c-dim { color: #64748b; }
+.c-grn { color: #34d399; }
+.c-cyn { color: #38bdf8; }
+.c-amb { color: #fbbf24; }
+
+/* Tables */
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin: 16px 0 22px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  background: var(--bg-elevated);
+}
+th, td {
+  padding: 11px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+th {
+  background: var(--bg-card);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+tr:last-child td { border-bottom: none; }
+td { color: var(--text-sec); }
+.ok { color: var(--green); font-weight: 600; }
+.warn { color: var(--amber); }
+
+/* Footer */
+footer {
+  margin-top: 64px;
+  padding-top: 28px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span>overkazaf / mini_rootfs</span>
+    </div>
+    <nav class="eco-links" aria-label="Ecosystem Repositories">
+      <a class="eco-pill current" href="https://overkazaf.github.io/mini_rootfs/">mini_rootfs</a>
+      <a class="eco-pill" href="https://overkazaf.github.io/sidecar/">sidecar</a>
+      <a class="eco-pill" href="https://overkazaf.github.io/aria/">aria</a>
+    </nav>
+    <div class="nav-actions">
+      <a class="gh-btn" href="https://github.com/overkazaf/mini_rootfs">GitHub ↗</a>
+      <div class="lang-switch" role="group" aria-label="Language Switcher">
+        <button type="button" class="lang-btn active" id="btn-en" onclick="setLang('en')">EN</button>
+        <button type="button" class="lang-btn" id="btn-zh" onclick="setLang('zh')">中文</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- HERO -->
+  <section class="hero">
+    <div class="eyebrow">
+      <span class="en">SYSTEMS ENGINEERING · ELF64 DYNAMIC LINKER · MINIMAL ROOTFS</span>
+      <span class="zh">系统工程 · 纯 C ELF64 动态链接器 · 无容器极简 ROOTFS</span>
+    </div>
+    <h1>
+      <span class="en">Native <code>.so</code> Execution Without Containers — <span class="hl">From-Scratch ELF64 Linker in Pure C</span></span>
+      <span class="zh">告别笨重容器与模拟器 —— <span class="hl">纯 C 从零构建 ELF64 动态链接与极简 Rootfs</span></span>
+    </h1>
+    <p class="hero-sub en">
+      <code>mini_rootfs</code> assembles minimal Linux &amp; Android dynamic linking environments for embedded firmware emulation, native shared-library sandboxing, and DRM/protocol reverse engineering. Ships a ~1,200-LOC Bionic-style ELF64 loader (<code>mini_dlopen</code> / <code>mini_dlsym</code>), an Android NDK multi-ABI rootfs builder, and a binary TCP RPC server/client.
+    </p>
+    <p class="hero-sub zh">
+      <code>mini_rootfs</code> 面向嵌入式固件仿真、原生 <code>.so</code> 沙箱隔离与协议/DRM 逆向研究，提供约 1,200 行纯 C 从零实现的仿 Android Bionic ELF64 动态链接器（<code>mini_dlopen</code> / <code>mini_dlsym</code>）、Android NDK 多架构交叉编译 Rootfs 打包器，以及零依赖二进制 TCP 微服务通信底座。
+    </p>
+
+    <div class="hero-cta">
+      <a class="btn btn-primary" href="#quickstart">
+        <span class="en">Quick Start &amp; Build</span>
+        <span class="zh">快速编译与运行</span>
+      </a>
+      <a class="btn" href="#pipeline">
+        <span class="en">ELF64 Linker Trace</span>
+        <span class="zh">ELF64 链接流水线</span>
+      </a>
+      <a class="btn" href="#api">
+        <span class="en">C API &amp; Relocations</span>
+        <span class="zh">C API 与重定位速查</span>
+      </a>
+      <a class="btn" href="https://github.com/overkazaf/mini_rootfs/blob/main/ROOTFS_IMPLEMENTATION_GUIDE.md">
+        <span class="en">Implementation Guide ↗</span>
+        <span class="zh">深度实现指南 ↗</span>
+      </a>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-val">~1,217 LOC</div>
+        <div class="stat-lbl en">Pure C ELF64 Linker Core</div>
+        <div class="stat-lbl zh">纯 C 动态链接器核心代码</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">1.0× Native</div>
+        <div class="stat-lbl en">Zero Instruction Emulation Tax</div>
+        <div class="stat-lbl zh">原生 CPU 满速执行（零翻译损耗）</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">4 ABIs</div>
+        <div class="stat-lbl en">arm64-v8a · armeabi-v7a · x86_64 · x86</div>
+        <div class="stat-lbl zh">支持 Android NDK 四大主流架构</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">&lt; 1 sec</div>
+        <div class="stat-lbl en">Full Multi-Target Build (make all)</div>
+        <div class="stat-lbl zh">全目标极速编译 (make all)</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- THREE SUBSYSTEMS -->
+  <section id="modules">
+    <div class="sec-tag en">01 / Architecture Modules</div>
+    <div class="sec-tag zh">01 / 三大核心子工程</div>
+    <h2 class="en">Three Cohesive C Subsystems</h2>
+    <h2 class="zh">三大纯 C 核心模块，覆盖加载、打包与 RPC 服务化</h2>
+
+    <div class="grid-3">
+      <div class="card">
+        <span class="card-badge b-cyan">linux/ · Custom ELF64 Linker</span>
+        <h3 class="en">Bionic-Inspired Dynamic Loader</h3>
+        <h3 class="zh">仿 Android Bionic 自定义加载器</h3>
+        <p class="en">Implements <code>soinfo_t</code>, two-phase <code>mmap</code> address reservation, <code>PT_LOAD</code> + <code>.bss</code> mapping, <code>DT_GNU_HASH</code> / <code>DT_HASH</code> symbol lookup, <code>R_X86_64_*</code> GOT/PLT patching, and <code>DT_INIT_ARRAY</code> / <code>DT_FINI_ARRAY</code> hooks.</p>
+        <p class="zh">从零实现 <code>soinfo_t</code> 管理、两阶段 <code>mmap</code> 连续地址预留、<code>PT_LOAD</code> 与 <code>.bss</code> 匿名页映射、<code>DT_GNU_HASH</code> 布隆过滤器符号解析、GOT/PLT 重定位与构造/析构生命周期。</p>
+      </div>
+      <div class="card">
+        <span class="card-badge b-green">android/ · NDK Multi-SO Rootfs</span>
+        <h3 class="en">Cross-Platform Rootfs Harness</h3>
+        <h3 class="zh">Linux / Android 双模 Rootfs 载荷</h3>
+        <p class="en">Compiles batch multi-<code>.so</code> loaders natively with <code>gcc</code> or cross-compiles via Android NDK Clang into self-contained <code>bin/</code> + <code>lib/</code> + <code>init.sh</code> trees ready for <code>adb push</code> or <a href="https://overkazaf.github.io/sidecar/">sidecar</a> chroot execution.</p>
+        <p class="zh">支持宿主机 <code>gcc</code> 本地测试与 Android NDK 交叉编译，一键打包包含 <code>bin/loader</code>、<code>lib/*.so</code> 与 <code>init.sh</code> 的极简 Rootfs，可推送真机或交由 <a href="https://overkazaf.github.io/sidecar/">sidecar</a> 无 root 沙箱启动。</p>
+      </div>
+      <div class="card">
+        <span class="card-badge b-amber">demo/ · Binary TCP RPC</span>
+        <h3 class="en">Length-Prefixed Microservice Framing</h3>
+        <h3 class="zh">紧凑二进制 TCP RPC 协议底座</h3>
+        <p class="en">Zero-dependency TCP daemon and interactive client speaking a 3-byte packed frame (<code>CMD[1B] | LEN[2B BE] | PAYLOAD</code>) — the exact localhost RPC pattern used to turn sandboxed DRM/RE libraries into high-throughput services.</p>
+        <p class="zh">零依赖 TCP 服务端与客户端，采用 3 字节紧凑帧头（<code>CMD[1B] | LEN[2B 网络序] | PAYLOAD</code>），示范如何将沙箱内的 <code>.so</code> 算法封装为高并发本地微服务。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ELF64 DYNAMIC DEPENDENCY & LINKING TRACE -->
+  <section id="pipeline">
+    <div class="sec-tag en">02 / ELF64 Dynamic Dependency &amp; Relocation Trace</div>
+    <div class="sec-tag zh">02 / ELF64 动态解析与内存映射追踪</div>
+    <h2 class="en">Inside <code>linker_load()</code> &amp; Virtual Address Mapping</h2>
+    <h2 class="zh">深入 <code>linker_load()</code> 六阶段加载与虚拟地址空间布局</h2>
+    <p class="en">Every call to <code>mini_dlopen(path, MINI_RTLD_NOW)</code> executes a deterministic, debugger-friendly 6-stage pipeline in <code>linux/src/linker.c</code>:</p>
+    <p class="zh">每次调用 <code>mini_dlopen(path, MINI_RTLD_NOW)</code>，<code>linux/src/linker.c</code> 都会按以下 6 个确定性阶段完成从磁盘 ELF 文件到可调用内存镜像的转换：</p>
+
+    <div class="diagram-box">
+      <svg viewBox="0 0 960 390" xmlns="http://www.w3.org/2000/svg" font-family="'JetBrains Mono', monospace">
+        <defs>
+          <marker id="arw" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#38bdf8"/>
+          </marker>
+          <marker id="arw-g" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#34d399"/>
+          </marker>
+        </defs>
+
+        <!-- Row 1: 6 Pipeline Stages -->
+        <text x="20" y="24" fill="#9fb0ca" font-size="11" font-weight="600">ELF64 DYNAMIC LINKING PIPELINE (linux/src/linker.c)</text>
+
+        <rect x="20" y="42" width="138" height="86" rx="8" fill="#131c2e" stroke="#38bdf8" stroke-width="1.5"/>
+        <text x="32" y="63" fill="#38bdf8" font-size="10" font-weight="700">1. elf_open()</text>
+        <text x="32" y="81" fill="#e6edf7" font-size="9">Verify 0x7F ELF</text>
+        <text x="32" y="96" fill="#9fb0ca" font-size="8.5">ELFCLASS64 · ET_DYN</text>
+        <text x="32" y="111" fill="#667896" font-size="8">Read Elf64_Phdr[]</text>
+
+        <line x1="158" y1="85" x2="176" y2="85" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#arw)"/>
+
+        <rect x="178" y="42" width="146" height="86" rx="8" fill="#131c2e" stroke="#38bdf8" stroke-width="1.5"/>
+        <text x="190" y="63" fill="#38bdf8" font-size="10" font-weight="700">2. Reserve Span</text>
+        <text x="190" y="81" fill="#e6edf7" font-size="9">mmap(PROT_NONE)</text>
+        <text x="190" y="96" fill="#9fb0ca" font-size="8.5">MAP_ANON contiguous</text>
+        <text x="190" y="111" fill="#34d399" font-size="8">bias = base - min_v</text>
+
+        <line x1="324" y1="85" x2="342" y2="85" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#arw)"/>
+
+        <rect x="344" y="42" width="146" height="86" rx="8" fill="#131c2e" stroke="#38bdf8" stroke-width="1.5"/>
+        <text x="356" y="63" fill="#38bdf8" font-size="10" font-weight="700">3. Map PT_LOAD</text>
+        <text x="356" y="81" fill="#e6edf7" font-size="9">mmap(MAP_FIXED)</text>
+        <text x="356" y="96" fill="#9fb0ca" font-size="8.5">PF_R / PF_W / PF_X</text>
+        <text x="356" y="111" fill="#667896" font-size="8">Zero-fill .bss tail</text>
+
+        <line x1="490" y1="85" x2="508" y2="85" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#arw)"/>
+
+        <rect x="510" y="42" width="146" height="86" rx="8" fill="#131c2e" stroke="#a78bfa" stroke-width="1.5"/>
+        <text x="522" y="63" fill="#a78bfa" font-size="10" font-weight="700">4. PT_DYNAMIC</text>
+        <text x="522" y="81" fill="#e6edf7" font-size="9">SYMTAB + STRTAB</text>
+        <text x="522" y="96" fill="#9fb0ca" font-size="8.5">GNU_HASH / ELF_HASH</text>
+        <text x="522" y="111" fill="#667896" font-size="8">RELA + JMPREL + INIT</text>
+
+        <line x1="656" y1="85" x2="674" y2="85" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#arw)"/>
+
+        <rect x="676" y="42" width="132" height="86" rx="8" fill="#131c2e" stroke="#fbbf24" stroke-width="1.5"/>
+        <text x="688" y="63" fill="#fbbf24" font-size="10" font-weight="700">5. Relocate</text>
+        <text x="688" y="81" fill="#e6edf7" font-size="9">.rela.dyn &amp; .plt</text>
+        <text x="688" y="96" fill="#9fb0ca" font-size="8.5">RELATIVE: B + A</text>
+        <text x="688" y="111" fill="#667896" font-size="8">GOT / PLT -&gt; S</text>
+
+        <line x1="808" y1="85" x2="826" y2="85" stroke="#34d399" stroke-width="1.5" marker-end="url(#arw-g)"/>
+
+        <rect x="828" y="42" width="114" height="86" rx="8" fill="#0d281e" stroke="#34d399" stroke-width="1.5"/>
+        <text x="838" y="63" fill="#34d399" font-size="10" font-weight="700">6. Ready</text>
+        <text x="838" y="81" fill="#e6edf7" font-size="9">DT_INIT_ARRAY</text>
+        <text x="838" y="96" fill="#34d399" font-size="8.5">mini_dlsym()</text>
+        <text x="838" y="111" fill="#9fb0ca" font-size="8">Native call()</text>
+
+        <!-- Row 2: Virtual Memory Map & Symbol Fallback Chain -->
+        <rect x="20" y="158" width="560" height="212" rx="10" fill="#0b101b" stroke="#1f2b42" stroke-width="1.2"/>
+        <text x="36" y="182" fill="#9fb0ca" font-size="10.5" font-weight="600">VIRTUAL ADDRESS SPACE (Two-Phase mmap + load_bias = 0x7fccc0e19000)</text>
+
+        <rect x="36" y="198" width="122" height="68" rx="6" fill="#131c2e" stroke="#38bdf8"/>
+        <text x="97" y="220" fill="#38bdf8" font-size="9.5" font-weight="600" text-anchor="middle">PT_LOAD [0]</text>
+        <text x="97" y="236" fill="#e6edf7" font-size="8.5" text-anchor="middle">+0x0000 (R--)</text>
+        <text x="97" y="252" fill="#667896" font-size="8" text-anchor="middle">.dynsym .gnu.hash</text>
+
+        <rect x="168" y="198" width="122" height="68" rx="6" fill="#131c2e" stroke="#34d399"/>
+        <text x="229" y="220" fill="#34d399" font-size="9.5" font-weight="600" text-anchor="middle">PT_LOAD [1]</text>
+        <text x="229" y="236" fill="#e6edf7" font-size="8.5" text-anchor="middle">+0x1000 (R-X)</text>
+        <text x="229" y="252" fill="#667896" font-size="8" text-anchor="middle">.init .plt .text</text>
+
+        <rect x="300" y="198" width="118" height="68" rx="6" fill="#131c2e" stroke="#a78bfa"/>
+        <text x="359" y="220" fill="#a78bfa" font-size="9.5" font-weight="600" text-anchor="middle">PT_LOAD [2]</text>
+        <text x="359" y="236" fill="#e6edf7" font-size="8.5" text-anchor="middle">+0x2000 (R--)</text>
+        <text x="359" y="252" fill="#667896" font-size="8" text-anchor="middle">.rodata .eh_frame</text>
+
+        <rect x="428" y="198" width="136" height="68" rx="6" fill="#131c2e" stroke="#fbbf24"/>
+        <text x="496" y="220" fill="#fbbf24" font-size="9.5" font-weight="600" text-anchor="middle">PT_LOAD [3] + BSS</text>
+        <text x="496" y="236" fill="#e6edf7" font-size="8.5" text-anchor="middle">+0x3de8 (RW-)</text>
+        <text x="496" y="252" fill="#667896" font-size="8" text-anchor="middle">.dynamic .got .bss</text>
+
+        <rect x="36" y="284" width="528" height="70" rx="6" fill="#131c2e" stroke="#2e4063"/>
+        <text x="50" y="305" fill="#e6edf7" font-size="9.5" font-weight="600">soinfo_t Runtime Node (linked into g_linker.soinfo_list)</text>
+        <text x="50" y="324" fill="#9fb0ca" font-size="8.5">base · size · load_bias · phdr · dynamic · symtab · strtab · gnu_hash · rela · plt_rela</text>
+        <text x="50" y="341" fill="#34d399" font-size="8.5">init_func · init_array[N] · fini_array[N] · fini_func · ref_count</text>
+
+        <!-- Symbol Resolution Chain -->
+        <rect x="598" y="158" width="344" height="212" rx="10" fill="#0b101b" stroke="#1f2b42" stroke-width="1.2"/>
+        <text x="614" y="182" fill="#9fb0ca" font-size="10.5" font-weight="600">SYMBOL RESOLUTION ORDER</text>
+
+        <rect x="614" y="198" width="312" height="42" rx="6" fill="#131c2e" stroke="#38bdf8"/>
+        <text x="626" y="216" fill="#38bdf8" font-size="9.5" font-weight="600">Tier 1: Local soinfo_t Hash Lookup</text>
+        <text x="626" y="231" fill="#9fb0ca" font-size="8.5">DT_GNU_HASH Bloom -&gt; DT_HASH -&gt; linear scan</text>
+
+        <rect x="614" y="252" width="312" height="42" rx="6" fill="#131c2e" stroke="#a78bfa"/>
+        <text x="626" y="270" fill="#a78bfa" font-size="9.5" font-weight="600">Tier 2: Loaded Global soinfo_list</text>
+        <text x="626" y="285" fill="#9fb0ca" font-size="8.5">Cross-library symbols across mini_dlopen chain</text>
+
+        <rect x="614" y="306" width="312" height="48" rx="6" fill="#131c2e" stroke="#34d399"/>
+        <text x="626" y="325" fill="#34d399" font-size="9.5" font-weight="600">Tier 3: Host Bridge dlsym(RTLD_DEFAULT)</text>
+        <text x="626" y="341" fill="#9fb0ca" font-size="8.5">Zero-shim access to host libc / libcrypto / libm</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- BENCHMARK COMPARISON -->
+  <section id="benchmark">
+    <div class="sec-tag en">03 / Ecosystem Comparison</div>
+    <div class="sec-tag zh">03 / 开源生态对比</div>
+    <h2 class="en">Benchmark vs. Buildroot, toybox, bubblewrap &amp; Unidbg</h2>
+    <h2 class="zh">对比 Buildroot、toybox、bubblewrap 与 Unidbg / QEMU</h2>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th><span class="en">Dimension</span><span class="zh">对比维度</span></th>
+            <th><code>mini_rootfs</code></th>
+            <th><code>Buildroot</code></th>
+            <th><code>toybox</code></th>
+            <th><code>bubblewrap</code></th>
+            <th><code>Unidbg / QEMU</code></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong class="en">Core Scope</strong><strong class="zh">核心定位</strong></td>
+            <td class="ok"><span class="en">Minimal .so rootfs + pure-C ELF64 linker</span><span class="zh">极简 .so Rootfs + 纯 C ELF64 链接器</span></td>
+            <td><span class="en">Full embedded OS image builder</span><span class="zh">完整嵌入式 Linux 镜像构建</span></td>
+            <td><span class="en">Static POSIX CLI userland</span><span class="zh">单二进制 POSIX 命令集</span></td>
+            <td><span class="en">Unprivileged namespace sandbox</span><span class="zh">非特权命名空间容器沙箱</span></td>
+            <td><span class="en">Cross-ISA CPU instruction emulator</span><span class="zh">跨架构 CPU 指令翻译模拟器</span></td>
+          </tr>
+          <tr>
+            <td><strong class="en">Custom ELF Loader</strong><strong class="zh">自研 ELF 加载器</strong></td>
+            <td class="ok"><span class="en">Yes (~1.2K LOC C, auditable)</span><span class="zh">内置（约 1.2K 行纯 C）</span></td>
+            <td>No (glibc / musl)</td>
+            <td>No</td>
+            <td>No (host ld.so)</td>
+            <td>Yes (Java / TCG emulated)</td>
+          </tr>
+          <tr>
+            <td><strong class="en">Build Latency</strong><strong class="zh">编译耗时</strong></td>
+            <td class="ok">&lt; 1 s</td>
+            <td>15 – 90+ min</td>
+            <td>~10 s</td>
+            <td>~5 s</td>
+            <td>1 – 5 min</td>
+          </tr>
+          <tr>
+            <td><strong class="en">Runtime Speed</strong><strong class="zh">运行性能</strong></td>
+            <td class="ok">1.0× Native CPU</td>
+            <td>1.0× Native</td>
+            <td>1.0× Native</td>
+            <td>1.0× Native</td>
+            <td class="warn">0.02× – 0.2× (emulated)</td>
+          </tr>
+          <tr>
+            <td><strong class="en">Privilege Needed</strong><strong class="zh">特权/内核依赖</strong></td>
+            <td class="ok"><span class="en">None (user-space mmap)</span><span class="zh">零特权（纯用户态 mmap）</span></td>
+            <td>fakeroot / VM boot</td>
+            <td>None</td>
+            <td>USER + NS namespaces</td>
+            <td>None</td>
+          </tr>
+          <tr>
+            <td><strong class="en">Debugging</strong><strong class="zh">调试体验</strong></td>
+            <td class="ok">Direct GDB + Valgrind</td>
+            <td>Remote gdbserver</td>
+            <td>Direct GDB</td>
+            <td>Namespace ptrace limits</td>
+            <td>GDB stub / JVM debugger</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- QUICKSTART -->
+  <section id="quickstart">
+    <div class="sec-tag en">04 / Build &amp; Sandbox Quickstart</div>
+    <div class="sec-tag zh">04 / 快速构建与沙箱实战</div>
+    <h2 class="en">Verified Build &amp; Execution Recipes</h2>
+    <h2 class="zh">实测构建与运行命令</h2>
+
+    <div class="code-block">
+      <div class="code-head">
+        <span>bash — Linux Custom ELF64 Linker &amp; Valgrind Audit</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><code>git clone https://github.com/overkazaf/mini_rootfs.git
+cd mini_rootfs
+
+# Build Linux custom ELF64 linker, Android native harness, and TCP RPC demo
+make all
+
+# Run custom ELF64 loader against lib/test_lib.so
+make linux-run
+
+# Inspect ELF sections/relocations or audit memory with Valgrind
+make -C linux readelf
+make -C linux valgrind</code></pre>
+    </div>
+
+    <div class="code-block">
+      <div class="code-head">
+        <span>bash — Android NDK Cross-Compile &amp; Rootless Sandboxing with sidecar</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><code># Cross-compile for arm64-v8a (or x86_64 for Linux server sandboxing)
+make android-cross ANDROID_ABI=x86_64 ANDROID_API=21 NDK_PATH=/opt/android-ndk
+make -C android rootfs ANDROID_ABI=x86_64 NDK_PATH=/opt/android-ndk
+
+# Launch inside an unprivileged user-namespace chroot via sidecar (no root, no Docker)
+sidecar --userns --rootfs ./android/out/android --bin /bin/loader --verbose</code></pre>
+    </div>
+
+    <div class="code-block">
+      <div class="code-head">
+        <span>stdout — Verified Ubuntu 24.04 x86_64 Trace (./mini_linker lib/test_lib.so)</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><code><span class="c-cyn">[linker]</span> Loading: lib/test_lib.so
+<span class="c-cyn">[linker]</span> Base address: 0x7fccc0e19000, load_bias: 0x7fccc0e19000
+<span class="c-dim">[linker] Loaded segment: vaddr=0x0,    memsz=0x678, flags=R--</span>
+<span class="c-dim">[linker] Loaded segment: vaddr=0x1000, memsz=0x235, flags=R-X</span>
+<span class="c-dim">[linker] Loaded segment: vaddr=0x2000, memsz=0x22c, flags=R--</span>
+<span class="c-dim">[linker] Loaded segment: vaddr=0x3de8, memsz=0x248, flags=RW-</span>
+<span class="c-grn">[linker]</span> Calling DT_INIT &amp; DT_INIT_ARRAY (2 entries) -&gt; [test_lib] Constructor called
+<span class="c-grn">[main.c]</span> add(10, 20) = 30 | multiply(6, 7) = 42 | factorial(5) = 120
+<span class="c-grn">[main.c]</span> get_message() = "Hello from mini linker!" | global_counter = 42 -&gt; 100
+<span class="c-amb">[linker]</span> Calling DT_FINI_ARRAY &amp; DT_FINI -&gt; [test_lib] Destructor called</code></pre>
+    </div>
+  </section>
+
+  <!-- C API & RELOCATION REFERENCE -->
+  <section id="api">
+    <div class="sec-tag en">05 / C API &amp; ELF64 Relocation Reference</div>
+    <div class="sec-tag zh">05 / C API 与重定位公式速查</div>
+    <h2 class="en"><code>mini_dlfcn.h</code> API &amp; Relocation Table</h2>
+    <h2 class="zh"><code>mini_dlfcn.h</code> 接口定义与重定位计算表</h2>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>API / Relocation</th>
+            <th>Signature / Formula</th>
+            <th><span class="en">Behavior in <code>linux/src/linker.c</code></span><span class="zh">底层实现说明</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>linker_init()</code></td>
+            <td><code>void linker_init(void)</code></td>
+            <td><span class="en">Resets global <code>g_linker</code> loaded-library list and error buffer.</span><span class="zh">清零全局 <code>g_linker</code> 链表与错误缓冲区。</span></td>
+          </tr>
+          <tr>
+            <td><code>mini_dlopen()</code></td>
+            <td><code>void* mini_dlopen(const char *path, int flags)</code></td>
+            <td><span class="en">Validates ELF64 header, maps <code>PT_LOAD</code> + <code>.bss</code>, parses <code>PT_DYNAMIC</code>, relocates, invokes constructors.</span><span class="zh">校验 ELF64、映射段与 <code>.bss</code>、解析动态段、执行重定位并触发构造函数。</span></td>
+          </tr>
+          <tr>
+            <td><code>mini_dlsym()</code></td>
+            <td><code>void* mini_dlsym(void *h, const char *sym)</code></td>
+            <td><span class="en">Resolves <code>STB_GLOBAL</code>/<code>STB_WEAK</code> symbol via GNU hash, ELF hash, or <code>MINI_RTLD_DEFAULT</code>.</span><span class="zh">通过 GNU Hash / ELF Hash 查找符号真实地址，支持 <code>MINI_RTLD_DEFAULT</code> 全局搜索。</span></td>
+          </tr>
+          <tr>
+            <td><code>mini_dlclose()</code></td>
+            <td><code>int mini_dlclose(void *handle)</code></td>
+            <td><span class="en">Runs <code>DT_FINI_ARRAY</code> in reverse order, calls <code>DT_FINI</code>, unlinks <code>soinfo_t</code>, and calls <code>munmap()</code>.</span><span class="zh">逆序调用 <code>DT_FINI_ARRAY</code> 与 <code>DT_FINI</code>，摘除链表节点并 <code>munmap</code> 释放虚拟内存。</span></td>
+          </tr>
+          <tr>
+            <td><code>R_X86_64_RELATIVE</code></td>
+            <td><code>*(u64*)(B + offset) = B + A</code></td>
+            <td><span class="en">Base-relative PIC pointer fixup without symbol lookup (most common in <code>.rela.dyn</code>).</span><span class="zh">PIC 基址相对重定位（无需查符号表，加上 <code>load_bias</code> 即可）。</span></td>
+          </tr>
+          <tr>
+            <td><code>R_X86_64_GLOB_DAT</code> / <code>JUMP_SLOT</code></td>
+            <td><code>*(u64*)(B + offset) = S</code></td>
+            <td><span class="en">Patches GOT global variable slots and PLT external function call slots.</span><span class="zh">修补 GOT 全局变量槽位与 PLT 外部函数跳转槽位。</span></td>
+          </tr>
+          <tr>
+            <td><code>R_X86_64_64</code> / <code>R_X86_64_COPY</code></td>
+            <td><code>S + A</code> / <code>memcpy(dst, S, st_size)</code></td>
+            <td><span class="en">64-bit direct symbol pointer + addend, or initialized global data copy.</span><span class="zh">64 位绝对符号地址写入，或共享库全局数据对象拷贝。</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- FIRMWARE & DRM RE USE CASES -->
+  <section id="usecases">
+    <div class="sec-tag en">06 / Firmware &amp; Native RE Use Cases</div>
+    <div class="sec-tag zh">06 / 固件仿真与逆向工程实战场景</div>
+    <h2 class="en">How <code>mini_rootfs</code> Powers Real-World Systems Engineering</h2>
+    <h2 class="zh"><code>mini_rootfs</code> 在真实逆向与微服务架构中的落地</h2>
+
+    <div class="grid-3">
+      <div class="card">
+        <span class="card-badge b-purple">Use Case 01 · DRM &amp; Crypto .so</span>
+        <h3 class="en">High-Throughput Native Library Harness</h3>
+        <h3 class="zh">高吞吐原生加密/DRM 库服务化</h3>
+        <p class="en">Load vendor <code>.so</code> modules (such as FairPlay session/sample processors documented in <code>ROOTFS_IMPLEMENTATION_GUIDE.md</code>) directly on same-ISA Linux servers — eliminating JVM/Unidbg bottlenecks and reaching 15+ MB/s streaming throughput with <a href="https://overkazaf.github.io/aria/">aria</a>.</p>
+        <p class="zh">在同架构 Linux 服务器上直接加载复杂的签名或 DRM 动态库（详见仓库内 <code>ROOTFS_IMPLEMENTATION_GUIDE.md</code> 第 6 章实战），彻底消除 Unidbg 指令模拟瓶颈，配合 <a href="https://overkazaf.github.io/aria/">aria</a> 实现 15+ MB/s 实时解密吞吐。</p>
+      </div>
+      <div class="card">
+        <span class="card-badge b-cyan">Use Case 02 · Firmware Fuzzing</span>
+        <h3 class="en">Embedded / IoT Parser Isolation</h3>
+        <h3 class="zh">嵌入式/IoT 固件解析器提取与 Fuzzing</h3>
+        <p class="en">Extract a single codec or protocol parser <code>.so</code> from router/camera firmware, satisfy external symbols selectively in <code>linker_find_global_symbol()</code>, and fuzz exported entry points at full native speed under AddressSanitizer or Valgrind.</p>
+        <p class="zh">从路由器或摄像头固件中单独提取目标协议解析 <code>.so</code>，在 <code>linker_find_global_symbol()</code> 中按需劫持或桩化外部符号，无需启动整机固件即可在 Valgrind 下高速测试与审计。</p>
+      </div>
+      <div class="card">
+        <span class="card-badge b-green">Use Case 03 · Trilogy Stack</span>
+        <h3 class="en"><code>mini_rootfs</code> + <code>sidecar</code> + <code>aria</code></h3>
+        <h3 class="zh">三位一体无容器生产技术栈</h3>
+        <p class="en">Assemble the minimal runtime in <strong>mini_rootfs</strong>, isolate and supervise it rootlessly via <strong><a href="https://overkazaf.github.io/sidecar/">sidecar</a></strong> (<code>CLONE_NEWUSER | CLONE_NEWPID</code>), and expose a clean HTTP/CLI API with <strong><a href="https://overkazaf.github.io/aria/">aria</a></strong>.</p>
+        <p class="zh">由 <strong>mini_rootfs</strong> 构建极简动态链接环境，交由 <strong><a href="https://overkazaf.github.io/sidecar/">sidecar</a></strong> 提供无 root 命名空间隔离与端口就绪守护，最终通过 <strong><a href="https://overkazaf.github.io/aria/">aria</a></strong> 对外提供高性能 HTTP API。</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div>
+      <strong>mini_rootfs</strong> · Pure-C ELF64 Dynamic Linker &amp; Minimal Rootfs · MIT License
+    </div>
+    <div>
+      <a href="https://github.com/overkazaf/mini_rootfs">GitHub</a> ·
+      <a href="https://overkazaf.github.io/sidecar/">sidecar</a> ·
+      <a href="https://overkazaf.github.io/aria/">aria</a>
+    </div>
+  </footer>
+
+</main>
+
+<script>
+function setLang(lang) {
+  var root = document.documentElement;
+  root.setAttribute('data-lang', lang);
+  root.setAttribute('lang', lang === 'zh' ? 'zh-CN' : 'en');
+  document.getElementById('btn-en').classList.toggle('active', lang === 'en');
+  document.getElementById('btn-zh').classList.toggle('active', lang === 'zh');
+  try { localStorage.setItem('mini_rootfs_lang', lang); } catch (e) {}
+}
+(function initLang() {
+  var params = new URLSearchParams(window.location.search);
+  var q = params.get('lang');
+  var saved = null;
+  try { saved = localStorage.getItem('mini_rootfs_lang'); } catch (e) {}
+  if (q === 'zh' || q === 'cn') setLang('zh');
+  else if (q === 'en') setLang('en');
+  else if (saved === 'zh' || saved === 'en') setLang(saved);
+})();
+
+function copyCode(btn) {
+  var pre = btn.closest('.code-block').querySelector('pre');
+  var text = pre.innerText;
+  navigator.clipboard.writeText(text).then(function() {
+    var orig = btn.textContent;
+    btn.textContent = 'Copied!';
+    setTimeout(function() { btn.textContent = orig; }, 1400);
+  });
+}
+</script>
+</body>
+</html>

@@ -75,6 +75,9 @@ android-cross:
 	@echo "API Level: $(ANDROID_API)"
 	$(MAKE) -C $(ANDROID_DIR) android
 
+android-clean:
+	$(MAKE) -C $(ANDROID_DIR) clean
+
 # ============================================================================
 # Demo 项目
 # ============================================================================
